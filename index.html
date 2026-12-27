@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Misja ISS – Start, Dokowanie i Lądowanie</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020617;
+      font-family: 'Inter', system-ui, sans-serif;
+      color: #f8fafc;
+      user-select: none;
+      touch-action: none;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .btn-game {
+      transition: transform 0.08s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .btn-game:active {
+      transform: scale(0.95);
+      filter: brightness(1.1);
+    }
+  </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+  <!-- Główny ekran symulacji -->
+  <canvas id="gameCanvas"></canvas>
+
+ <!--
+    &copy; Wacław Libront * Bobowa 2026
+  -->
+  <!-- Górny HUD z parametrami lotu -->
+  <div id="hudTop" class="pointer-events-none fixed top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2">
+    <div class="glass rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 shadow-xl">
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Etap</div>
+        <div id="hudPhase" class="mono text-sm font-bold text-emerald-300">1 / 3 · Start</div>
+      </div>
+      <div class="h-7 w-px bg-slate-700/70 hidden sm:block"></div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Wysokość</div>
+        <div id="hudAlt" class="mono text-sm font-bold text-sky-300">0.0 km</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Vx (pozioma)</div>
+        <div id="hudVx" class="mono text-sm font-bold text-indigo-300">0.00 km/s</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Vy (pionowa)</div>
+        <div id="hudVy" class="mono text-sm font-bold text-cyan-300">0.00 km/s</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Temp</div>
+        <div id="hudTemp" class="mono text-sm font-bold text-amber-300">20°C</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Czas</div>
+        <div id="hudTime" class="mono text-sm font-bold text-slate-200">00:00</div>
+      </div>
+    </div>
+	
+	<div class="glass rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 shadow-xl">
+		SATELITA &copy; Wacław Libront * Bobowa 2026
+	</div
+
+    <!-- Paliwo członów -->
+    <div class="glass rounded-2xl px-3.5 py-2.5 flex items-center gap-3 shadow-xl">
+      <div class="w-14">
+        <div class="flex justify-between text-[10px] text-slate-400 mono"><span>SRB</span><span id="fuelSrbTxt">100%</span></div>
+        <div class="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden mt-0.5"><div id="fuelSrbBar" class="h-full bg-amber-400 w-full"></div></div>
+      </div>
+      <div class="w-14">
+        <div class="flex justify-between text-[10px] text-slate-400 mono"><span>ET</span><span id="fuelEtTxt">100%</span></div>
+        <div class="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden mt-0.5"><div id="fuelEtBar" class="h-full bg-orange-500 w-full"></div></div>
+      </div>
+      <div class="w-14">
+        <div class="flex justify-between text-[10px] text-slate-400 mono"><span>OMS</span><span id="fuelOmsTxt">100%</span></div>
+        <div class="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden mt-0.5"><div id="fuelOmsBar" class="h-full bg-sky-400 w-full"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pigułka statusu (stabilizacja / dokowanie / ostrzeżenia) -->
+  <div class="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2">
+    <div id="stabilizePill" class="hidden glass rounded-full px-4 py-1.5 mono text-xs sm:text-sm font-bold text-emerald-300 border-emerald-400/40 shadow-lg">
+      Stabilna orbita: 0.0 / 5.0 s
+    </div>
+    <div id="toastBox" class="hidden glass rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold text-amber-200 border-amber-400/40 shadow-xl text-center max-w-md">
+    </div>
+  </div>
+
+  <!-- Dolny panel sterowania -->
+  <div id="controlsBar" class="hidden fixed bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-3 pointer-events-none">
+    <!-- Przyciski obrotu (A / D) -->
+    <div class="glass rounded-2xl p-2 flex items-center gap-2 pointer-events-auto shadow-xl">
+      <button id="btnLeft" class="btn-game rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 px-4 py-3 text-sm font-bold text-slate-100">↺ A</button>
+      <div class="text-center px-1">
+        <div class="text-[10px] text-slate-400 uppercase">Kąt</div>
+        <div id="angleLabel" class="mono text-xs font-bold text-sky-300">90°</div>
+      </div>
+      <button id="btnRight" class="btn-game rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 px-4 py-3 text-sm font-bold text-slate-100">D ↻</button>
+    </div>
+
+    <!-- Środek: ciąg / RCS / spadochron -->
+    <div class="glass rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 pointer-events-auto shadow-xl flex-1 max-w-xl mx-auto">
+      <div id="throttleGroup" class="flex items-center gap-3 w-full sm:w-auto flex-1">
+        <span class="text-[11px] uppercase text-slate-400 font-semibold whitespace-nowrap">Ciąg</span>
+        <input id="throttleSlider" type="range" min="0" max="100" value="0" class="w-full accent-sky-400 cursor-pointer" />
+        <span id="throttleLabel" class="mono text-xs font-bold text-amber-300 w-10 text-right">0%</span>
+      </div>
+
+      <div id="rcsGroup" class="hidden flex items-center gap-2">
+        <button id="btnRcsBack" class="btn-game rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 px-3.5 py-2.5 text-xs font-bold text-cyan-200">▼ Tył (S)</button>
+        <button id="btnRcsFwd" class="btn-game rounded-xl bg-emerald-700 hover:bg-emerald-600 border border-emerald-400/50 px-3.5 py-2.5 text-xs font-bold text-white">▲ Przód (W)</button>
+      </div>
+
+      <button id="btnParachute" class="hidden btn-game rounded-xl bg-orange-600 hover:bg-orange-500 border border-orange-300/60 px-4 py-2.5 text-xs font-bold text-white shadow-lg">
+        Otwórz spadochron (Spacja)
+      </button>
+    </div>
+
+    <!-- Prawy przycisk restartu -->
+    <div class="glass rounded-2xl p-2 flex items-center gap-2 pointer-events-auto shadow-xl">
+      <button id="btnRestartSmall" class="btn-game rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 px-3.5 py-3 text-xs font-bold text-slate-200">↻ Reset</button>
+    </div>
+  </div>
+
+  <!-- Ekran startowy -->
+  <div id="overlayStart" class="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="glass rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-sky-400/35 text-center">
+      <div class="text-4xl mb-2">🚀</div>
+      <h1 class="text-2xl font-extrabold text-white mb-1">Misja ISS</h1>
+      <p class="text-xs text-slate-300 mb-4">Etap 1<br> Wejdź na orbitę (380–410 km, Vx ≈ 7.67 km/s)<br> Etap 2<br> Zadokuj do stacji ISS <br> Etap 3<br> Bezpiecznie wróć na Ziemię.</p>
+      <div class="space-y-2.5 text-left mb-4">
+        <div>
+          <label for="inpLastName" class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Nazwisko</label>
+          <input id="inpLastName" type="text" placeholder="np. Kowalski" class="w-full rounded-xl bg-slate-900/90 border border-slate-600/70 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label for="inpFirstName" class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Imię</label>
+            <input id="inpFirstName" type="text" placeholder="np. Jan" class="w-full rounded-xl bg-slate-900/90 border border-slate-600/70 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+          </div>
+          <div>
+            <label for="inpJournalNo" class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Nr dziennika</label>
+            <input id="inpJournalNo" type="number" min="1" placeholder="np. 12" class="w-full rounded-xl bg-slate-900/90 border border-slate-600/70 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+          </div>
+        </div>
+        <div id="startError" class="hidden text-xs font-semibold text-rose-400 text-center pt-1">
+          Wpisz nazwisko, imię i numer z dziennika, aby rozpocząć misję.
+        </div>
+      </div>
+      <button id="btnStartGame" class="btn-game w-full rounded-2xl bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg">
+        Rozpocznij misję
+      </button>
+    </div>
+  </div>
+
+  <!-- Ekran podsumowania między etapami (po Etapie 1 i Etapie 2) -->
+  <div id="overlayStage" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+    <div class="glass rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-sky-400/40 text-center">
+      <div id="stageIcon" class="text-4xl mb-2">🛰️</div>
+      <h2 id="stageTitle" class="text-2xl font-extrabold text-sky-300 mb-1">Etap 1 ukończony!</h2>
+      <div id="stageStudent" class="mono text-xs font-bold text-emerald-300 mb-1"></div>
+      <p id="stageDesc" class="text-xs text-slate-300 mb-5">Osiągnięto stabilną orbitę docelową.</p>
+      <div class="grid grid-cols-2 gap-2.5 text-left mb-5 mono text-xs">
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-700/60">
+          <div class="text-[10px] text-slate-400 uppercase">Czas etapu</div>
+          <div id="stageTime" class="text-sm font-bold text-white mt-0.5">00:00</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-700/60">
+          <div class="text-[10px] text-slate-400 uppercase">Wysokość</div>
+          <div id="stageAlt" class="text-sm font-bold text-emerald-300 mt-0.5">0.0 km</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-700/60">
+          <div class="text-[10px] text-slate-400 uppercase">Vx (pozioma)</div>
+          <div id="stageVx" class="text-sm font-bold text-indigo-300 mt-0.5">0.00 km/s</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-700/60">
+          <div class="text-[10px] text-slate-400 uppercase">Vy (pionowa)</div>
+          <div id="stageVy" class="text-sm font-bold text-cyan-300 mt-0.5">0.00 km/s</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-700/60 col-span-2">
+          <div class="text-[10px] text-slate-400 uppercase">Pozostałe paliwo (SRB / ET / OMS)</div>
+          <div id="stageFuel" class="text-sm font-bold text-amber-300 mt-0.5">0% / 0% / 100%</div>
+        </div>
+      </div>
+      <button id="btnNextStage" class="btn-game w-full rounded-2xl bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg">
+        Przejdź do następnego etapu →
+      </button>
+    </div>
+  </div>
+
+  <!-- Ekran podsumowania -->
+  <div id="overlaySummary" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="glass rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-emerald-400/40 text-center">
+      <div class="text-4xl mb-2">🏁</div>
+      <h2 class="text-2xl font-extrabold text-emerald-300 mb-1">Misja zakończona sukcesem!</h2>
+      <div id="sumStudent" class="mono text-xs font-bold text-sky-300 mb-1"></div>
+      <p class="text-xs text-slate-300 mb-5">Prom bezpiecznie wylądował po pełnym locie orbitalnym i dokowaniu do ISS.</p>
+      <div class="grid grid-cols-2 gap-2.5 text-left mb-5 mono text-xs">
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-700/60">
+          <div class="text-[10px] text-slate-400 uppercase">Czas misji</div>
+          <div id="sumTime" class="text-sm font-bold text-white mt-0.5">00:00</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-700/60">
+          <div class="text-[10px] text-slate-400 uppercase">Status</div>
+          <div id="sumAlt" class="text-sm font-bold text-emerald-300 mt-0.5">0 km (Lądowanie!)</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-700/60 col-span-2">
+          <div class="text-[10px] text-slate-400 uppercase">Maksymalna temperatura</div>
+          <div id="sumVel" class="text-sm font-bold text-amber-300 mt-0.5">20°C</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-700/60 col-span-2">
+          <div class="text-[10px] text-slate-400 uppercase">Prędkość przyziemienia (Etap 3)</div>
+          <div id="sumImpact" class="text-sm font-bold text-cyan-300 mt-0.5">0.00 km/s (Vx: 0.00, Vy: 0.00)</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-700/60">
+          <div class="text-[10px] text-slate-400 uppercase">Zużycie SRB</div>
+          <div id="sumUseSRB" class="text-sm font-bold text-amber-300">0%</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-700/60">
+          <div class="text-[10px] text-slate-400 uppercase">Zużycie ET</div>
+          <div id="sumUseET" class="text-sm font-bold text-orange-400">0%</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-700/60 col-span-2">
+          <div class="text-[10px] text-slate-400 uppercase">Zużycie OMS</div>
+          <div id="sumUseOMS" class="text-sm font-bold text-sky-300">0%</div>
+        </div>
+      </div>
+      <button id="btnPlayAgain" class="btn-game w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg">
+        Zagraj jeszcze raz
+      </button>
+    </div>
+  </div>
+
+  <!-- Ekran katastrofy (rozbicie rakiety w Etapie 3) -->
+  <div id="overlayCrash" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4">
+    <div class="glass rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-rose-500/50 text-center">
+      <div class="text-4xl mb-2">💥</div>
+      <h2 class="text-2xl font-extrabold text-rose-400 mb-1">Rakieta rozbita!</h2>
+      <div id="crashStudent" class="mono text-xs font-bold text-sky-300 mb-1"></div>
+      <p id="crashReason" class="text-xs text-slate-300 mb-5">Zbyt duża prędkość podczas przyziemienia.</p>
+      <div class="grid grid-cols-1 gap-2.5 text-left mb-5 mono text-xs">
+        <div class="bg-slate-900/80 rounded-xl p-3 border border-rose-500/30">
+          <div class="text-[10px] text-slate-400 uppercase">Prędkość uderzenia w Ziemię</div>
+          <div id="crashImpact" class="text-sm font-bold text-rose-300 mt-0.5">0.00 km/s (Vx: 0.00, Vy: 0.00)</div>
+        </div>
+      </div>
+      <button id="btnRetryAfterCrash" class="btn-game w-full rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-400 hover:to-amber-400 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg">
+        Spróbuj ponownie
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+
+      function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = W;
+        canvas.height = H;
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      const el = {
+        hudPhase: document.getElementById('hudPhase'),
+        hudAlt: document.getElementById('hudAlt'),
+        hudVx: document.getElementById('hudVx'),
+        hudVy: document.getElementById('hudVy'),
+        hudTemp: document.getElementById('hudTemp'),
+        hudTime: document.getElementById('hudTime'),
+        fuelSrbTxt: document.getElementById('fuelSrbTxt'),
+        fuelSrbBar: document.getElementById('fuelSrbBar'),
+        fuelEtTxt: document.getElementById('fuelEtTxt'),
+        fuelEtBar: document.getElementById('fuelEtBar'),
+        fuelOmsTxt: document.getElementById('fuelOmsTxt'),
+        fuelOmsBar: document.getElementById('fuelOmsBar'),
+        stabilizePill: document.getElementById('stabilizePill'),
+        toastBox: document.getElementById('toastBox'),
+        controlsBar: document.getElementById('controlsBar'),
+        btnLeft: document.getElementById('btnLeft'),
+        btnRight: document.getElementById('btnRight'),
+        btnRcsFwd: document.getElementById('btnRcsFwd'),
+        btnRcsBack: document.getElementById('btnRcsBack'),
+        btnParachute: document.getElementById('btnParachute'),
+        btnRestartSmall: document.getElementById('btnRestartSmall'),
+        btnStartGame: document.getElementById('btnStartGame'),
+        btnPlayAgain: document.getElementById('btnPlayAgain'),
+        throttleGroup: document.getElementById('throttleGroup'),
+        rcsGroup: document.getElementById('rcsGroup'),
+        throttleSlider: document.getElementById('throttleSlider'),
+        throttleLabel: document.getElementById('throttleLabel'),
+        angleLabel: document.getElementById('angleLabel'),
+        overlayStart: document.getElementById('overlayStart'),
+        inpLastName: document.getElementById('inpLastName'),
+        inpFirstName: document.getElementById('inpFirstName'),
+        inpJournalNo: document.getElementById('inpJournalNo'),
+        startError: document.getElementById('startError'),
+        overlayStage: document.getElementById('overlayStage'),
+        stageIcon: document.getElementById('stageIcon'),
+        stageTitle: document.getElementById('stageTitle'),
+        stageStudent: document.getElementById('stageStudent'),
+        stageDesc: document.getElementById('stageDesc'),
+        stageTime: document.getElementById('stageTime'),
+        stageAlt: document.getElementById('stageAlt'),
+        stageVx: document.getElementById('stageVx'),
+        stageVy: document.getElementById('stageVy'),
+        stageFuel: document.getElementById('stageFuel'),
+        btnNextStage: document.getElementById('btnNextStage'),
+        overlaySummary: document.getElementById('overlaySummary'),
+        sumStudent: document.getElementById('sumStudent'),
+        sumTime: document.getElementById('sumTime'),
+        sumAlt: document.getElementById('sumAlt'),
+        sumVel: document.getElementById('sumVel'),
+        sumImpact: document.getElementById('sumImpact'),
+        sumUseSRB: document.getElementById('sumUseSRB'),
+        sumUseET: document.getElementById('sumUseET'),
+        sumUseOMS: document.getElementById('sumUseOMS'),
+        overlayCrash: document.getElementById('overlayCrash'),
+        crashStudent: document.getElementById('crashStudent'),
+        crashReason: document.getElementById('crashReason'),
+        crashImpact: document.getElementById('crashImpact'),
+        btnRetryAfterCrash: document.getElementById('btnRetryAfterCrash'),
+      };
+
+      // Gwiazdy w tle
+      const stars = Array.from({ length: 140 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: Math.random() * 1.6 + 0.4,
+        a: Math.random() * 0.65 + 0.3,
+      }));
+
+      let toastTimer = 0;
+      function showToast(msg, ms = 2500) {
+        el.toastBox.textContent = msg;
+        el.toastBox.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.toastBox.classList.add('hidden'), ms);
+      }
+
+      function formatTime(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      }
+
+      // Stan gry
+      let studentInfo = { lastName: '', firstName: '', journalNo: '' };
+      function getStudentLabel() {
+        if (!studentInfo.lastName && !studentInfo.firstName && !studentInfo.journalNo) return '';
+        return `${studentInfo.lastName} ${studentInfo.firstName} · nr ${studentInfo.journalNo}`;
+      }
+
+      let state = {};
+      function resetGame() {
+        state = {
+          mode: 'play',
+          phase: 1, // 1: start, 2: dokowanie, 3: powrót
+          time: 0,
+          alt: 0,
+          vx: 0,
+          vy: 0,
+          angle: Math.PI / 2, // 90° = dziobem w górę
+          throttle: 0,
+          srbAttached: true,
+          etAttached: true,
+          srbFuel: 100,
+          etFuel: 100,
+          omsFuel: 100,
+          heat: 0,
+          maxHeat: 0,
+          stabilizeTimer: 0,
+          starScrollX: 0,
+          starScrollY: 0,
+          parachuteOpen: false,
+          debris: [],
+          rcsParticles: [],
+          explosionParticles: [],
+          crashed: false,
+          dock: {
+            shuttleX: 0,
+            shuttleY: 0,
+            shuttleVx: 0,
+            shuttleVy: 0,
+            issX: 260,
+            issY: 0,
+            holdTimer: 0,
+          },
+          reentryIssOffsetX: 0,
+          reentryIssVisible: false,
+        };
+        el.throttleSlider.value = '0';
+        el.throttleLabel.textContent = '0%';
+        el.stabilizePill.classList.add('hidden');
+        el.btnParachute.classList.add('hidden');
+        el.rcsGroup.classList.add('hidden');
+        el.throttleGroup.classList.remove('hidden');
+        el.overlayStart.classList.add('hidden');
+        el.overlayStage.classList.add('hidden');
+        el.overlaySummary.classList.add('hidden');
+        el.overlayCrash.classList.add('hidden');
+        el.controlsBar.classList.remove('hidden');
+        showToast('Etap 1: Startuj i wejdź w zieloną strefę (380–410 km) z Vx ≈ 7.67 km/s!', 3500);
+      }
+
+      // Próba otwarcia spadochronu z blokadą przy zbyt dużej prędkości
+      function tryOpenParachute() {
+        if (state.phase !== 3 || state.alt > 25 || state.parachuteOpen || state.mode !== 'play') return;
+        const maxVx = 1.2;
+        const maxVy = 0.8;
+        if (Math.abs(state.vx) > maxVx || Math.abs(state.vy) > maxVy) {
+          showToast(`⚠️ Za duża prędkość na spadochron! Wyhamuj do |Vx| ≤ ${maxVx} i |Vy| ≤ ${maxVy} km/s.`, 2400);
+          return;
+        }
+        state.parachuteOpen = true;
+        showToast('Spadochron otwarty!', 2200);
+      }
+
+      // Rozbicie rakiety w Etapie 3
+      function triggerCrash(impactVx, impactVy, reasonText) {
+        const impactTotal = Math.hypot(impactVx, impactVy);
+        state.crashed = true;
+        state.mode = 'crash';
+        state.vx = 0;
+        state.vy = 0;
+        state.throttle = 0;
+        const cx = W / 2;
+        const cy = H / 2;
+        state.explosionParticles = Array.from({ length: 45 }, () => {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 35 + Math.random() * 190;
+          return {
+            x: cx,
+            y: cy,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp - 40,
+            r: 3 + Math.random() * 7,
+            life: 0.7 + Math.random() * 0.7,
+            maxLife: 1.4,
+            color: Math.random() < 0.5 ? '#f97316' : (Math.random() < 0.5 ? '#facc15' : '#ef4444'),
+          };
+        });
+        el.btnParachute.classList.add('hidden');
+        el.controlsBar.classList.add('hidden');
+        el.crashStudent.textContent = getStudentLabel();
+        el.crashReason.textContent = reasonText;
+        el.crashImpact.textContent = `${impactTotal.toFixed(2)} km/s (Vx: ${impactVx.toFixed(2)}, Vy: ${impactVy.toFixed(2)})`;
+        setTimeout(() => {
+          if (state.mode === 'crash') el.overlayCrash.classList.remove('hidden');
+        }, 550);
+      }
+
+      let pendingNextPhase = null;
+      function showStageSummary(completedPhase) {
+        state.mode = 'stageSummary';
+        el.controlsBar.classList.add('hidden');
+        el.stabilizePill.classList.add('hidden');
+        el.stageStudent.textContent = getStudentLabel();
+        el.stageTime.textContent = formatTime(state.time);
+        el.stageAlt.textContent = `${state.alt.toFixed(1)} km`;
+        el.stageVx.textContent = `${state.vx.toFixed(2)} km/s`;
+        el.stageVy.textContent = `${state.vy.toFixed(2)} km/s`;
+        el.stageFuel.textContent = `${Math.round(state.srbFuel)}% / ${Math.round(state.etFuel)}% / ${Math.round(state.omsFuel)}%`;
+
+        if (completedPhase === 1) {
+          pendingNextPhase = 2;
+          el.stageIcon.textContent = '🛰️';
+          el.stageTitle.textContent = 'Etap 1 ukończony!';
+          el.stageDesc.textContent = 'Stabilna orbita osiągnięta. Czas na precyzyjne dokowanie do stacji ISS.';
+          el.btnNextStage.textContent = 'Przejdź do Etapu 2: Dokowanie →';
+        } else {
+          pendingNextPhase = 3;
+          el.stageIcon.textContent = '🤝';
+          el.stageTitle.textContent = 'Etap 2 ukończony!';
+          el.stageDesc.textContent = 'Dokowanie do stacji ISS zakończone sukcesem! Czas na powrót na Ziemię.';
+          el.btnNextStage.textContent = 'Przejdź do Etapu 3: Powrót na Ziemię →';
+        }
+        el.overlayStage.classList.remove('hidden');
+      }
+
+      el.btnNextStage.addEventListener('click', () => {
+        el.overlayStage.classList.add('hidden');
+        el.controlsBar.classList.remove('hidden');
+        state.mode = 'play';
+        if (pendingNextPhase === 2) {
+          state.phase = 2;
+          state.throttle = 0;
+          el.throttleSlider.value = '0';
+          el.throttleLabel.textContent = '0%';
+          el.throttleGroup.classList.add('hidden');
+          el.rcsGroup.classList.remove('hidden');
+          state.dock.shuttleX = -250;
+          state.dock.shuttleY = 0;
+          state.dock.shuttleVx = 0;
+          state.dock.shuttleVy = 0;
+          state.dock.issX = Math.min(280, W * 0.3);
+          state.dock.issY = (state.alt - 395) * 18;
+          state.dock.holdTimer = 0;
+          showToast('Etap 2: Dokowanie do ISS! Użyj A/D (obrót) i W/S (przód/tył RCS).', 4000);
+        } else if (pendingNextPhase === 3) {
+          state.phase = 3;
+          state.angle = Math.PI; // dziobem w lewo do hamowania
+          state.throttle = 0;
+          el.throttleSlider.value = '0';
+          el.throttleLabel.textContent = '0%';
+          el.rcsGroup.classList.add('hidden');
+          el.throttleGroup.classList.remove('hidden');
+          state.reentryIssVisible = true;
+          state.reentryIssOffsetX = 95;
+          showToast('Etap 3: Hamuj silnikami (Vx, Vy → 0) i ląduj na Ziemi!', 4000);
+        }
+        pendingNextPhase = null;
+      });
+
+      const keys = {};
+      const touch = { left: false, right: false, fwd: false, back: false };
+
+      function separateStage(type) {
+        const cx = W / 2 + (state.phase === 2 ? state.dock.shuttleX : 0);
+        const cy = H / 2 + (state.phase === 2 ? state.dock.shuttleY : 0);
+        if (type === 'srb' && state.srbAttached) {
+          state.srbAttached = false;
+          state.debris.push({ type: 'srb', x: cx - 10, y: cy + 12, vx: -25, vy: 20, angle: state.angle, va: 1.5 });
+          state.debris.push({ type: 'srb', x: cx + 10, y: cy - 12, vx: 25, vy: 20, angle: state.angle, va: -1.5 });
+          showToast('Boostery SRB odrzucone!', 1800);
+        } else if (type === 'et' && state.etAttached) {
+          state.etAttached = false;
+          state.debris.push({ type: 'et', x: cx, y: cy + 14, vx: -10, vy: 28, angle: state.angle, va: 0.7 });
+          showToast('Zbiornik zewnętrzny ET odrzucony!', 1800);
+        }
+      }
+
+      window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        // Skrót dla nauczyciela: Ctrl + Shift + 1 / 2 / 3 (ręczna zmiana etapu)
+        if (e.ctrlKey && e.shiftKey && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
+          e.preventDefault();
+          const target = Number(e.code.replace('Digit', ''));
+          el.overlayStart.classList.add('hidden');
+          el.overlayStage.classList.add('hidden');
+          el.overlaySummary.classList.add('hidden');
+          el.overlayCrash.classList.add('hidden');
+          el.controlsBar.classList.remove('hidden');
+          el.stabilizePill.classList.add('hidden');
+          el.btnParachute.classList.add('hidden');
+          state.mode = 'play';
+          state.crashed = false;
+          state.explosionParticles = [];
+          state.throttle = 0;
+          state.parachuteOpen = false;
+          el.throttleSlider.value = '0';
+          el.throttleLabel.textContent = '0%';
+
+          if (target === 1) {
+            state.phase = 1;
+            state.alt = 0;
+            state.vx = 0;
+            state.vy = 0;
+            state.angle = Math.PI / 2;
+            state.srbAttached = true;
+            state.etAttached = true;
+            state.srbFuel = 100;
+            state.etFuel = 100;
+            state.omsFuel = 100;
+            state.heat = 0;
+            el.rcsGroup.classList.add('hidden');
+            el.throttleGroup.classList.remove('hidden');
+            showToast('Nauczyciel: Przełączono na Etap 1 (Start)', 2000);
+          } else if (target === 2) {
+            state.phase = 2;
+            state.alt = 395;
+            state.vx = 7.67;
+            state.vy = 0;
+            state.angle = 0;
+            state.srbAttached = false;
+            state.etAttached = false;
+            state.srbFuel = 0;
+            state.etFuel = 0;
+            state.omsFuel = 100;
+            state.heat = 0;
+            state.dock.shuttleX = -250;
+            state.dock.shuttleY = 0;
+            state.dock.shuttleVx = 0;
+            state.dock.shuttleVy = 0;
+            state.dock.issX = Math.min(280, W * 0.3);
+            state.dock.issY = 0;
+            state.dock.holdTimer = 0;
+            el.throttleGroup.classList.add('hidden');
+            el.rcsGroup.classList.remove('hidden');
+            showToast('Nauczyciel: Przełączono na Etap 2 (Dokowanie ISS)', 2000);
+          } else if (target === 3) {
+            state.phase = 3;
+            state.alt = 395;
+            state.vx = 7.67;
+            state.vy = 0;
+            state.angle = Math.PI;
+            state.srbAttached = false;
+            state.etAttached = false;
+            state.srbFuel = 0;
+            state.etFuel = 0;
+            state.omsFuel = 100;
+            state.heat = 0;
+            state.reentryIssVisible = true;
+            state.reentryIssOffsetX = 95;
+            el.rcsGroup.classList.add('hidden');
+            el.throttleGroup.classList.remove('hidden');
+            showToast('Nauczyciel: Przełączono na Etap 3 (Powrót na Ziemię)', 2000);
+          }
+          updateHud();
+          return;
+        }
+        if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+          e.preventDefault();
+        }
+        keys[k] = true;
+        if (k === ' ' && state.mode === 'play') {
+          if (state.phase === 3 && state.alt <= 25 && !state.parachuteOpen) {
+            tryOpenParachute();
+          } else if (state.srbAttached) {
+            separateStage('srb');
+          } else if (state.etAttached) {
+            separateStage('et');
+          }
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        keys[e.key.toLowerCase()] = false;
+      });
+
+      window.addEventListener('blur', () => {
+        for (const k in keys) keys[k] = false;
+      });
+
+      function bindHold(btn, prop) {
+        const on = (e) => { e.preventDefault(); touch[prop] = true; };
+        const off = (e) => { e.preventDefault(); touch[prop] = false; };
+        btn.addEventListener('mousedown', on);
+        btn.addEventListener('mouseup', off);
+        btn.addEventListener('mouseleave', off);
+        btn.addEventListener('touchstart', on, { passive: false });
+        btn.addEventListener('touchend', off, { passive: false });
+        btn.addEventListener('touchcancel', off, { passive: false });
+      }
+      bindHold(el.btnLeft, 'left');
+      bindHold(el.btnRight, 'right');
+      bindHold(el.btnRcsFwd, 'fwd');
+      bindHold(el.btnRcsBack, 'back');
+
+      el.throttleSlider.addEventListener('input', () => {
+        state.throttle = Number(el.throttleSlider.value) / 100;
+        el.throttleLabel.textContent = `${el.throttleSlider.value}%`;
+      });
+
+      el.btnStartGame.addEventListener('click', () => {
+        const lastName = el.inpLastName.value.trim();
+        const firstName = el.inpFirstName.value.trim();
+        const journalNo = el.inpJournalNo.value.trim();
+        if (!lastName || !firstName || !journalNo) {
+          el.startError.classList.remove('hidden');
+          return;
+        }
+        el.startError.classList.add('hidden');
+        studentInfo = { lastName, firstName, journalNo };
+        resetGame();
+      });
+      el.btnPlayAgain.addEventListener('click', resetGame);
+      el.btnRetryAfterCrash.addEventListener('click', resetGame);
+      el.btnRestartSmall.addEventListener('click', resetGame);
+      el.btnParachute.addEventListener('click', tryOpenParachute);
+
+      function updateHud() {
+        const phaseNames = {
+          1: '1 / 3 · Start',
+          2: '2 / 3 · Dokowanie ISS',
+          3: '3 / 3 · Powrót',
+        };
+        el.hudPhase.textContent = phaseNames[state.phase] || '';
+        el.hudAlt.textContent = `${state.alt.toFixed(1)} km`;
+        el.hudVx.textContent = `${state.vx.toFixed(2)} km/s`;
+        el.hudVy.textContent = `${state.vy.toFixed(2)} km/s`;
+        el.hudTemp.textContent = `${Math.round(20 + state.heat * 14)}°C`;
+        el.hudTime.textContent = formatTime(state.time);
+
+        el.fuelSrbTxt.textContent = `${Math.round(state.srbFuel)}%`;
+        el.fuelSrbBar.style.width = `${Math.max(0, state.srbFuel)}%`;
+        el.fuelEtTxt.textContent = `${Math.round(state.etFuel)}%`;
+        el.fuelEtBar.style.width = `${Math.max(0, state.etFuel)}%`;
+        el.fuelOmsTxt.textContent = `${Math.round(state.omsFuel)}%`;
+        el.fuelOmsBar.style.width = `${Math.max(0, state.omsFuel)}%`;
+
+        const deg = Math.round((state.angle * 180) / Math.PI);
+        el.angleLabel.textContent = `${deg}°`;
+      }
+
+      function update(dt) {
+        if (state.explosionParticles.length > 0) {
+          for (const p of state.explosionParticles) {
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vy += 120 * dt;
+            p.life -= dt;
+          }
+          state.explosionParticles = state.explosionParticles.filter((p) => p.life > 0);
+        }
+        if (state.mode !== 'play') return;
+        state.time += dt;
+
+        // Obrót promu (A/D lub strzałki)
+        const rotSpeed = state.phase === 2 ? 1.6 : 1.45;
+        const rotLeft = keys['a'] || keys['arrowleft'] || touch.left;
+        const rotRight = keys['d'] || keys['arrowright'] || touch.right;
+        if (rotLeft) state.angle += rotSpeed * dt;
+        if (rotRight) state.angle -= rotSpeed * dt;
+
+        // Aktualizacja spadających członów
+        for (const d of state.debris) {
+          d.vy += 40 * dt;
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          d.angle += d.va * dt;
+        }
+        state.debris = state.debris.filter((d) => d.y < H + 200);
+
+        // ---------- ETAP 2: DOKOWANIE DO ISS ----------
+        if (state.phase === 2) {
+          const rcsAccel = 65;
+          const fwd = keys['w'] || keys['arrowup'] || touch.fwd;
+          const back = keys['s'] || keys['arrowdown'] || touch.back;
+
+          // Pomocnicza funkcja emitująca obłoczek gazu z mikrosilniczka RCS
+          const emitRcs = (localX, localY, dirAngle, spread = 0.28, speed = 55) => {
+            const c = Math.cos(state.angle);
+            const s = Math.sin(state.angle);
+            const cx = W / 2 + state.dock.shuttleX;
+            const cy = H / 2 + state.dock.shuttleY;
+            const px = cx + localX * c + localY * s;
+            const py = cy - localX * s + localY * c;
+            const a = state.angle + dirAngle + (Math.random() - 0.5) * spread;
+            state.rcsParticles.push({
+              x: px,
+              y: py,
+              vx: Math.cos(a) * speed,
+              vy: -Math.sin(a) * speed,
+              life: 0.45 + Math.random() * 0.2,
+              maxLife: 0.65,
+              r: 2.2 + Math.random() * 2.2,
+            });
+          };
+
+          if (fwd) {
+            state.dock.shuttleVx += Math.cos(state.angle) * rcsAccel * dt;
+            state.dock.shuttleVy -= Math.sin(state.angle) * rcsAccel * dt;
+            if (Math.random() < 0.75) emitRcs(-22, 0, Math.PI, 0.35, 65);
+          }
+          if (back) {
+            state.dock.shuttleVx -= Math.cos(state.angle) * rcsAccel * dt;
+            state.dock.shuttleVy += Math.sin(state.angle) * rcsAccel * dt;
+            if (Math.random() < 0.75) emitRcs(26, 0, 0, 0.35, 65);
+          }
+          if (rotLeft && Math.random() < 0.55) {
+            emitRcs(18, -7, -Math.PI / 2, 0.25, 45);
+            emitRcs(-16, 7, Math.PI / 2, 0.25, 45);
+          }
+          if (rotRight && Math.random() < 0.55) {
+            emitRcs(18, 7, Math.PI / 2, 0.25, 45);
+            emitRcs(-16, -7, -Math.PI / 2, 0.25, 45);
+          }
+
+          // Aktualizacja śladów (cząsteczek) po mikrosilniczkach RCS
+          for (const p of state.rcsParticles) {
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+            p.r += 10 * dt;
+          }
+          state.rcsParticles = state.rcsParticles.filter((p) => p.life > 0);
+
+          // Delikatne tłumienie bezwładności
+          state.dock.shuttleVx *= Math.pow(0.995, dt * 60);
+          state.dock.shuttleVy *= Math.pow(0.995, dt * 60);
+
+          state.dock.shuttleX += state.dock.shuttleVx * dt;
+          state.dock.shuttleY += state.dock.shuttleVy * dt;
+
+          // Aktualizacja wysokości i pozycji ISS razem ze środkiem zielonego pasa (395 km)
+          state.alt = Math.max(0, state.alt - (state.dock.shuttleVy / 18) * dt);
+          state.dock.issY = (state.alt - 395) * 18;
+
+          // Ruch gwiazd zgodnie z ruchem rakiety + lekki dryf orbitalny
+          state.starScrollX += (state.vx * 0.018 + state.dock.shuttleVx * 0.006) * dt;
+          state.starScrollY += state.dock.shuttleVy * 0.006 * dt;
+
+          // Automatyczne odrzucanie pustych członów
+          if (state.srbAttached && state.srbFuel <= 0) separateStage('srb');
+          if (state.etAttached && state.etFuel <= 0) separateStage('et');
+
+          // Pozycja portu dokującego ISS (lewa strona modułu)
+          const portX = state.dock.issX - 52;
+          const portY = state.dock.issY;
+          const dx = state.dock.shuttleX - portX;
+          const dy = state.dock.shuttleY - portY;
+          const distPort = Math.hypot(dx, dy);
+          const relSpeed = Math.hypot(state.dock.shuttleVx, state.dock.shuttleVy);
+
+          // Kąt dziobu względem poziomu w prawo (0 rad)
+          let normAngle = state.angle % (Math.PI * 2);
+          if (normAngle > Math.PI) normAngle -= Math.PI * 2;
+          if (normAngle < -Math.PI) normAngle += Math.PI * 2;
+          const angleDeg = Math.abs((normAngle * 180) / Math.PI);
+
+          // Kolizja z korpusem lub panelami ISS
+          const bodyDist = Math.hypot(state.dock.shuttleX - state.dock.issX, state.dock.shuttleY - state.dock.issY);
+          const hitWrongSpot = bodyDist < 40 && distPort > 20;
+          const hitTooFastOrAngle = distPort < 5 && (relSpeed > 5 || angleDeg > 5);
+
+          if (hitWrongSpot || hitTooFastOrAngle) {
+            const nx = (state.dock.shuttleX - state.dock.issX) / Math.max(1, bodyDist);
+            const ny = (state.dock.shuttleY - state.dock.issY) / Math.max(1, bodyDist);
+            state.dock.shuttleVx = nx * 55;
+            state.dock.shuttleVy = ny * 55;
+            state.dock.holdTimer = Math.max(0, state.dock.holdTimer - dt * 2);
+            showToast(
+              hitWrongSpot
+                ? '⚠️ Uderzenie poza portem dokującym! Celuj w zielony punkt.'
+                : '⚠️ Za szybko lub zły kąt! Dziób w prawo (≈0°), mała prędkość.',
+              2000
+            );
+          }
+
+          if (distPort <= 5 && relSpeed <= 5 && angleDeg <= 5) {
+            state.dock.holdTimer += dt;
+            el.stabilizePill.classList.remove('hidden');
+            el.stabilizePill.textContent = `Dokowanie: ${Math.min(5.0, state.dock.holdTimer).toFixed(1)} / 5.0 s`;
+            if (state.dock.holdTimer >= 5.0) {
+              showStageSummary(2);
+              updateHud();
+              return;
+            }
+          } else {
+            state.dock.holdTimer = Math.max(0, state.dock.holdTimer - dt * 0.5);
+            if (state.dock.holdTimer > 0.05) {
+              el.stabilizePill.classList.remove('hidden');
+              el.stabilizePill.textContent = `Dokowanie: ${state.dock.holdTimer.toFixed(1)} / 5.0 s`;
+            } else {
+              el.stabilizePill.classList.add('hidden');
+            }
+          }
+
+          updateHud();
+          return;
+        }
+
+        // ---------- CIĄG SILNIKÓW (ETAP 1 i ETAP 3) ----------
+        if (keys['w'] || keys['arrowup']) {
+          state.throttle = Math.min(1, state.throttle + 0.9 * dt);
+          el.throttleSlider.value = String(Math.round(state.throttle * 100));
+          el.throttleLabel.textContent = `${el.throttleSlider.value}%`;
+        }
+        if (keys['s'] || keys['arrowdown']) {
+          state.throttle = Math.max(0, state.throttle - 0.9 * dt);
+          el.throttleSlider.value = String(Math.round(state.throttle * 100));
+          el.throttleLabel.textContent = `${el.throttleSlider.value}%`;
+        }
+
+        let thrust = 0;
+        if (state.throttle > 0.01) {
+          if (state.srbAttached && state.srbFuel > 0) {
+            thrust += 0.42 * state.throttle;
+            state.srbFuel = Math.max(0, state.srbFuel - 7.5 * state.throttle * dt);
+          }
+          if (state.etAttached && state.etFuel > 0) {
+            thrust += 0.36 * state.throttle;
+            state.etFuel = Math.max(0, state.etFuel - 3.6 * state.throttle * dt);
+          }
+          if (!state.etAttached && state.omsFuel > 0) {
+            thrust += 0.28 * state.throttle;
+            state.omsFuel = Math.max(0, state.omsFuel - 2.6 * state.throttle * dt);
+          }
+        }
+
+        // Automatyczne odrzucanie pustych członów po wypaleniu paliwa
+        if (state.srbAttached && state.srbFuel <= 0) separateStage('srb');
+        if (state.etAttached && state.etFuel <= 0) separateStage('et');
+
+        // Grawitacja z efektem I prędkości kosmicznej (7.67 km/s)
+        const baseGrav = 0.085;
+        const orbFactor = Math.min(1.15, Math.pow(state.vx / 7.67, 2));
+        const effGrav = baseGrav * (1 - orbFactor);
+
+        const ax = Math.cos(state.angle) * thrust;
+        const ay = Math.sin(state.angle) * thrust - effGrav;
+
+        // ---------- ETAP 3: POWRÓT NA ZIEMIĘ ----------
+        if (state.phase === 3) {
+          state.vx += ax * dt;
+          state.vy += ay * dt;
+
+          // Opór atmosfery i nagrzewanie plazmowe
+          if (state.alt < 120) {
+            const atm = (120 - state.alt) / 120;
+            const speed = Math.hypot(state.vx, state.vy);
+            const drag = atm * 0.16;
+            state.vx *= Math.max(0, 1 - drag * dt);
+            state.vy *= Math.max(0, 1 - drag * 0.65 * dt);
+
+            const targetHeat = Math.min(100, atm * speed * 16);
+            state.heat += (targetHeat - state.heat) * Math.min(1, dt * 2.5);
+            if (state.heat > state.maxHeat) state.maxHeat = state.heat;
+          } else {
+            state.heat = Math.max(0, state.heat - 18 * dt);
+          }
+
+          // Spadochron poniżej 25 km
+          if (state.alt <= 25 && !state.parachuteOpen) {
+            el.btnParachute.classList.remove('hidden');
+          } else if (state.parachuteOpen) {
+            el.btnParachute.classList.add('hidden');
+            state.vy *= Math.max(0, 1 - 1.6 * dt);
+            state.vx *= Math.max(0, 1 - 1.2 * dt);
+          }
+
+          state.alt = Math.max(0, state.alt + state.vy * 14 * dt);
+
+          // Widoczne oddalanie się stacji ISS
+          if (state.reentryIssVisible) {
+            state.reentryIssOffsetX += (40 + Math.abs(7.67 - state.vx) * 28) * dt;
+            if (state.reentryIssOffsetX > W) state.reentryIssVisible = false;
+          }
+
+          // Gwiazdy przesuwają się zgodnie ze spadaniem i ruchem poziomym
+          state.starScrollX += state.vx * 0.015 * dt;
+          state.starScrollY -= state.vy * 0.08 * dt;
+
+          if (state.alt <= 0) {
+            state.alt = 0;
+            const safeVy = Math.abs(state.vy) <= 0.15;
+            const safeVx = Math.abs(state.vx) <= 0.15;
+            if (safeVy && safeVx) {
+              const impactVx = state.vx;
+              const impactVy = state.vy;
+              const impactTotal = Math.hypot(impactVx, impactVy);
+              state.vx = 0;
+              state.vy = 0;
+              state.mode = 'summary';
+              el.btnParachute.classList.add('hidden');
+              el.controlsBar.classList.add('hidden');
+              el.overlaySummary.classList.remove('hidden');
+              el.sumStudent.textContent = getStudentLabel();
+              el.sumTime.textContent = formatTime(state.time);
+              el.sumAlt.textContent = '0 km (Lądowanie!)';
+              el.sumVel.textContent = `Max temp: ${Math.round(20 + state.maxHeat * 14)}°C`;
+              el.sumImpact.textContent = `${impactTotal.toFixed(2)} km/s (Vx: ${impactVx.toFixed(2)}, Vy: ${impactVy.toFixed(2)})`;
+              el.sumUseSRB.textContent = `${Math.round(100 - state.srbFuel)}%`;
+              el.sumUseET.textContent = `${Math.round(100 - state.etFuel)}%`;
+              el.sumUseOMS.textContent = `${Math.round(100 - state.omsFuel)}%`;
+            } else {
+              const reason = !safeVx && !safeVy
+                ? 'Zbyt duża prędkość pozioma (Vx) i pionowa (Vy) przy uderzeniu w Ziemię.'
+                : (!safeVx
+                  ? 'Zbyt duża prędkość pozioma (Vx) — prom rozbił się przy przyziemieniu!'
+                  : 'Zbyt duża prędkość pionowa (Vy) — prom uderzył w Ziemię zbyt mocno!');
+              triggerCrash(state.vx, state.vy, reason);
+              return;
+            }
+          }
+
+          updateHud();
+          return;
+        }
+
+        // ---------- ETAP 1: WEJŚCIE NA ORBITĘ ----------
+        state.vx += ax * dt;
+        state.vy += ay * dt;
+        state.alt = Math.max(0, state.alt + state.vy * 14 * dt);
+
+        if (state.alt === 0 && state.vy < 0) state.vy = 0;
+
+        // Gwiazdy przesuwają się zgodnie z ruchem rakiety
+        state.starScrollX += state.vx * 0.018 * dt;
+        state.starScrollY -= state.vy * 0.04 * dt;
+
+        const inAlt = state.alt >= 380 && state.alt <= 410;
+        const inVx = Math.abs(state.vx - 7.67) <= 0.2;
+        const inVy = Math.abs(state.vy) <= 0.02;
+        const holdDuration = 5.0;
+
+        if (inAlt && inVx && inVy) {
+          state.stabilizeTimer += dt;
+          el.stabilizePill.classList.remove('hidden');
+          el.stabilizePill.textContent = `Stabilna orbita: ${Math.min(holdDuration, state.stabilizeTimer).toFixed(1)} / ${holdDuration.toFixed(1)} s`;
+          if (state.stabilizeTimer >= holdDuration) {
+            showStageSummary(1);
+            updateHud();
+            return;
+          }
+        } else {
+          state.stabilizeTimer = Math.max(0, state.stabilizeTimer - dt * 0.4);
+          if (state.stabilizeTimer > 0.05) {
+            el.stabilizePill.classList.remove('hidden');
+            el.stabilizePill.textContent = `Stabilna orbita: ${state.stabilizeTimer.toFixed(1)} / ${holdDuration.toFixed(1)} s`;
+          } else {
+            el.stabilizePill.classList.add('hidden');
+          }
+        }
+
+        updateHud();
+      }
+
+      // Rysowanie stacji ISS
+      function drawISS(x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Panele słoneczne
+        ctx.fillStyle = '#1e3a8a';
+        ctx.strokeStyle = '#60a5fa';
+        ctx.lineWidth = 1.5;
+        const panels = [-68, -42, 42, 68];
+        for (const px of panels) {
+          ctx.fillRect(px - 8, -46, 16, 36);
+          ctx.strokeRect(px - 8, -46, 16, 36);
+          ctx.fillRect(px - 8, 10, 16, 36);
+          ctx.strokeRect(px - 8, 10, 16, 36);
+        }
+
+        // Kratownica
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-78, -5, 156, 10);
+
+        // Moduły centralne
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-38, -14, 76, 28);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(-14, -24, 28, 48);
+
+        // Port dokujący (lewa strona, świeci na zielono)
+        ctx.fillStyle = '#10b981';
+        ctx.beginPath();
+        ctx.arc(-52, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#a7f3d0';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#a7f3d0';
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.fillText('PORT', -88, 3);
+        ctx.restore();
+      }
+
+      // Rysowanie promu kosmicznego (wg wzoru użytkownika)
+      function drawShuttle(x, y, angle) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-angle + Math.PI / 2);
+
+        // Poświata plazmy w atmosferze (Etap 3)
+        if (state.heat > 8) {
+          const alpha = Math.min(0.85, state.heat / 80);
+          const grad = ctx.createRadialGradient(0, -12, 4, 0, -4, 48);
+          grad.addColorStop(0, `rgba(255, 220, 120, ${alpha})`);
+          grad.addColorStop(0.5, `rgba(249, 115, 22, ${alpha * 0.7})`);
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, -4, 48, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Spadochron (Etap 3)
+        if (state.parachuteOpen) {
+          ctx.save();
+          ctx.rotate(angle - Math.PI / 2);
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(0, -10);
+          ctx.lineTo(-32, -62);
+          ctx.moveTo(0, -10);
+          ctx.lineTo(32, -62);
+          ctx.stroke();
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.arc(0, -62, 34, Math.PI, 0);
+          ctx.fill();
+          ctx.restore();
+        }
+		
+		const hasFuel = (state.srbAttached && state.srbFuel > 0) ||
+                (state.etAttached && state.etFuel > 0) ||
+                (!state.etAttached && state.omsFuel > 0);
+        // Płomień silników głównych
+        if (state.phase !== 2 && state.throttle > 0.05 && hasFuel) {
+          const fl = 14 + state.throttle * 34 + Math.random() * 8;
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.moveTo(-7, 22);
+          ctx.lineTo(0, 22 + fl);
+          ctx.lineTo(7, 22);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Pomarańczowy zbiornik zewnętrzny ET z zaokrąglonymi końcami
+        if (state.etAttached) {
+          ctx.fillStyle = '#ea580c';
+          ctx.beginPath();
+          ctx.roundRect(-10.5, -28, 21, 56, 10.5);
+          ctx.fill();
+        }
+
+        // Białe boostery SRB po bokach
+        if (state.srbAttached) {
+          ctx.fillStyle = '#f1f5f9';
+          ctx.fillRect(-20.5, -18, 7.5, 42);
+          ctx.fillRect(13, -18, 7.5, 42);
+        }
+
+        // Skrzydła delta (jasnoszare/białe)
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.moveTo(-8, 0);
+        ctx.lineTo(-23, 21);
+        ctx.lineTo(23, 21);
+        ctx.lineTo(8, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Biały kadłub orbitera (zwężający się ku górze)
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.moveTo(-5.5, -16);
+        ctx.lineTo(5.5, -16);
+        ctx.lineTo(9.5, 22);
+        ctx.lineTo(-9.5, 22);
+        ctx.closePath();
+        ctx.fill();
+
+        // Ciemny spiczasty dziób orbitera
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.moveTo(0, -27.5);
+        ctx.lineTo(-5.5, -16);
+        ctx.lineTo(5.5, -16);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // Boczny pasek wysokości (0-450 km)
+      function drawAltBar() {
+        const barX = 16;
+        const barY = 96;
+        const barW = 12;
+        const barH = Math.max(180, H - 220);
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(barX, barY, barW, barH);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(barX, barY, barW, barH);
+
+        const maxAlt = 450;
+        const zTop = barY + barH * (1 - 410 / maxAlt);
+        const zBot = barY + barH * (1 - 380 / maxAlt);
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.85)';
+        ctx.fillRect(barX + 1, zTop, barW - 2, zBot - zTop);
+        ctx.strokeStyle = '#6ee7b7';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(barX, zTop, barW, zBot - zTop);
+
+        const altClamped = Math.max(0, Math.min(maxAlt, state.alt));
+        const markerY = barY + barH * (1 - altClamped / maxAlt);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(barX - 4, markerY - 2, barW + 8, 4);
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.fillText('450 km', barX + 18, barY + 8);
+        ctx.fillStyle = '#34d399';
+        ctx.fillText('ISS (380-410)', barX + 18, (zTop + zBot) / 2 + 3);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('0 km', barX + 18, barY + barH);
+        ctx.restore();
+      }
+
+      function draw() {
+        // Tło nieba / kosmosu zależne od wysokości
+        const atmRatio = Math.max(0, Math.min(1, 1 - state.alt / 140));
+        const grad = ctx.createLinearGradient(0, 0, 0, H);
+        if (atmRatio > 0.05) {
+          grad.addColorStop(0, `rgb(${Math.round(2 + atmRatio * 18)}, ${Math.round(6 + atmRatio * 48)}, ${Math.round(23 + atmRatio * 105)})`);
+          grad.addColorStop(1, `rgb(${Math.round(2 + atmRatio * 56)}, ${Math.round(6 + atmRatio * 120)}, ${Math.round(23 + atmRatio * 185)})`);
+        } else {
+          grad.addColorStop(0, '#020617');
+          grad.addColorStop(1, '#0b1224');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Gwiazdy (przesuwają się w obu osiach)
+        const starAlpha = Math.max(0, 1 - atmRatio * 1.3);
+        if (starAlpha > 0.02) {
+          ctx.fillStyle = '#f8fafc';
+          for (const s of stars) {
+            const sx = (((s.x - state.starScrollX) % 1) + 1) % 1 * W;
+            const sy = (((s.y - state.starScrollY) % 1) + 1) % 1 * H;
+            ctx.globalAlpha = s.a * starAlpha;
+            ctx.beginPath();
+            ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        const rx = W / 2 + (state.phase === 2 ? state.dock.shuttleX : 0);
+        const ry = H / 2 + (state.phase === 2 ? state.dock.shuttleY : 0);
+
+        // Zielona strefa orbity ISS (Etap 1 i Etap 2)
+        if (state.phase === 1 || state.phase === 2) {
+          const pxPerKm = 18;
+          const zoneTopY = ry + (state.alt - 410) * pxPerKm;
+          const zoneBotY = ry + (state.alt - 380) * pxPerKm;
+          const zoneH = zoneBotY - zoneTopY;
+          if (zoneBotY > -50 && zoneTopY < H + 50) {
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+            ctx.fillRect(0, zoneTopY, W, zoneH);
+            ctx.strokeStyle = 'rgba(52, 211, 153, 0.7)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.moveTo(0, zoneTopY);
+            ctx.lineTo(W, zoneTopY);
+            ctx.moveTo(0, zoneBotY);
+            ctx.lineTo(W, zoneBotY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = 'rgba(110, 231, 183, 0.9)';
+            ctx.font = 'bold 12px JetBrains Mono, monospace';
+            ctx.fillText('STREFA ORBITY ISS (380–410 km)', 90, Math.max(130, Math.min(H - 130, zoneTopY + 20)));
+          }
+        }
+
+        // Powierzchnia Ziemi i platforma startowa (gdy nisko)
+        const groundY = H / 2 + 28 + state.alt * 14;
+        if (groundY < H + 120) {
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(0, groundY, W, H - groundY + 120);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(W / 2 - 80, groundY - 6, 160, 10);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(W / 2 - 58, groundY - 68, 8, 62);
+        }
+
+        // Odrzucone człony
+        for (const d of state.debris) {
+          ctx.save();
+          ctx.translate(d.x, d.y);
+          ctx.rotate(-d.angle);
+          ctx.fillStyle = d.type === 'et' ? '#ea580c' : '#cbd5e1';
+          ctx.fillRect(-10, -4, 20, 8);
+          ctx.restore();
+        }
+
+        // Stacja ISS
+        if (state.phase === 2) {
+          drawISS(W / 2 + state.dock.issX, H / 2 + state.dock.issY);
+        } else if (state.phase === 3 && state.reentryIssVisible) {
+          drawISS(W / 2 + state.reentryIssOffsetX, H / 2 - 20);
+        }
+
+        // Ślady gazu po mikrosilniczkach RCS (Etap 2)
+        if (state.phase === 2 && state.rcsParticles.length > 0) {
+          ctx.save();
+          for (const p of state.rcsParticles) {
+            const alpha = Math.max(0, (p.life / p.maxLife) * 0.65);
+            ctx.fillStyle = `rgba(224, 242, 254, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Prom kosmiczny (ukryty po rozbiciu)
+        if (!state.crashed) {
+          drawShuttle(rx, ry, state.angle);
+        }
+
+        // Cząsteczki eksplozji po rozbiciu rakiety
+        if (state.explosionParticles.length > 0) {
+          ctx.save();
+          for (const p of state.explosionParticles) {
+            const alpha = Math.max(0, p.life / p.maxLife);
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Boczny pasek wysokości
+        drawAltBar();
+      }
+
+      let lastTs = 0;
+      function loop(ts) {
+        if (!lastTs) lastTs = ts;
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+      }
+
+      window.onload = () => {
+        resetGame();
+        el.overlayStart.classList.remove('hidden');
+        el.controlsBar.classList.add('hidden');
+        state.mode = 'menu';
+        requestAnimationFrame(loop);
+      };
+    })();
+  </script>
+</body>
+</html>
